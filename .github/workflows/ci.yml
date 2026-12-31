@@ -48,7 +48,7 @@ jobs:
       - name: Test
         run: swift test --enable-code-coverage
         env:
-          SERPAPI_API_KEY: ${{ secrets.SERPAPI_KEY }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
 
       # SwiftPM names the test bundle after the package (SerpApiPackageTests), not the test target.
       - name: Coverage Report

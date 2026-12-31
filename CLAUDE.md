@@ -45,7 +45,7 @@ rake tag        # create git tag from version in Version.swift
 Integration tests require `SERPAPI_API_KEY` env var; they are skipped automatically when it is absent or empty
 (GitHub sets it empty for fork and Dependabot PRs). Every test that calls serpapi.com is gated this way,
 including the invalid-key error tests, so `env -u SERPAPI_API_KEY rake test` runs fully offline.
-The env var is `SERPAPI_API_KEY`, a deliberate departure from the SDK spec's `SERPAPI_KEY` (F9); CI maps it from the `SERPAPI_KEY` repo secret.
+The env var is `SERPAPI_API_KEY`, a deliberate departure from the SDK spec's `SERPAPI_KEY` (F9); CI reads it from the `SERPAPI_API_KEY` org secret.
 Offline tests in `Tests/SerpApiTests/RequestTests.swift` stub the network with `StubURLProtocol`, passed through the internal `init(params:protocolClasses:)`.
 
 ## Architecture
