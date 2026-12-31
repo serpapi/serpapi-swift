@@ -102,11 +102,11 @@ final class SerpApiTests: XCTestCase {
         XCTAssertTrue(html.contains("coffee"), "Expected query in HTML")
     }
 
-    func testMdSearch() async throws {
+    func testMarkdownSearch() async throws {
         try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
 
         let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google"])
-        let md = try await client.md(params: ["q": "coffee"])
+        let md = try await client.markdown(params: ["q": "coffee"])
 
         // the Markdown output starts with a YAML frontmatter
         XCTAssertTrue(md.hasPrefix("---\n"), "Expected Markdown frontmatter")
@@ -308,13 +308,13 @@ final class SerpApiTests: XCTestCase {
         }
     }
 
-    func testMdError() async throws {
+    func testMarkdownError() async throws {
         // networked: offline equivalents live in RequestTests
         try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
         // Trigger an error in Markdown mode (e.g. 401 with invalid key)
         let client = SerpApiClient(params: ["api_key": "invalid_key", "engine": "google"])
         do {
-            _ = try await client.md(params: ["q": "Coffee"])
+            _ = try await client.markdown(params: ["q": "Coffee"])
             XCTFail("Should fail with invalid key")
         } catch let error as SerpApiError {
             switch error {

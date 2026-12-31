@@ -97,7 +97,7 @@ final class RequestTests: XCTestCase {
 
         // a per-call source overrides the constructor's
         StubURLProtocol.stub(.text("---\n", contentType: "text/markdown"))
-        _ = try await client.md(params: ["source": "my-script"])
+        _ = try await client.markdown(params: ["source": "my-script"])
         XCTAssertEqual(sources, ["my-script"])
         XCTAssertEqual(lastRequest?.value(forHTTPHeaderField: "User-Agent"), SerpApi.userAgent)
     }
@@ -112,9 +112,9 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(lastQuery["q"], "coffee")
     }
 
-    func testMdSendsOutputMd() async throws {
+    func testMarkdownSendsOutputMd() async throws {
         StubURLProtocol.stub(.text("---\nsearch_metadata:\n", contentType: "text/markdown; charset=utf-8"))
-        let md = try await makeClient().md(params: ["q": "coffee"])
+        let md = try await makeClient().markdown(params: ["q": "coffee"])
 
         XCTAssertEqual(md, "---\nsearch_metadata:\n")
         XCTAssertEqual(lastPath, "/search")
@@ -122,10 +122,10 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(lastQuery["q"], "coffee")
     }
 
-    func testMdOverridesCallerOutput() async throws {
+    func testMarkdownOverridesCallerOutput() async throws {
         StubURLProtocol.stub(.text("# md", contentType: "text/markdown"))
         let client = makeClient(["output": "html"])
-        _ = try await client.md(params: ["q": "coffee", "output": "json"])
+        _ = try await client.markdown(params: ["q": "coffee", "output": "json"])
 
         XCTAssertEqual(lastQuery["output"], "md")
         XCTAssertEqual(client.params["output"], "html")
@@ -260,7 +260,7 @@ final class RequestTests: XCTestCase {
         let calls: [(String, () async throws -> Void)] = [
             ("search", { _ = try await client.search(params: ["q": "coffee"]) }),
             ("html", { _ = try await client.html(params: ["q": "coffee"]) }),
-            ("md", { _ = try await client.md(params: ["q": "coffee"]) }),
+            ("markdown", { _ = try await client.markdown(params: ["q": "coffee"]) }),
             ("archive html", { _ = try await client.searchArchive(searchID: "abc", format: "html") }),
             ("archive md", { _ = try await client.searchArchive(searchID: "abc", format: "md") })
         ]
@@ -277,7 +277,7 @@ final class RequestTests: XCTestCase {
     func testNon2xxNonJsonBodyIsTruncated() async {
         let body = "<html>" + String(repeating: "x", count: 1000) + "</html>"
         StubURLProtocol.stub(.text(body, contentType: "text/html", status: 404))
-        let message = await requestFailedMessage { _ = try await self.makeClient().md() }
+        let message = await requestFailedMessage { _ = try await self.makeClient().markdown() }
 
         XCTAssertTrue(message.contains("404"), message)
         XCTAssertTrue(message.contains("body: <html>xxx"), message)
@@ -316,7 +316,7 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(results["error"] as? String, "Google hasn't returned any results for this query.")
         XCTAssertEqual((results["search_metadata"] as? [String: Any])?["id"] as? String, "abc")
 
-        let md = try await client.md(params: ["q": "xyzzy"])
+        let md = try await client.markdown(params: ["q": "xyzzy"])
         XCTAssertEqual(md, body)
         let html = try await client.html(params: ["q": "xyzzy"])
         XCTAssertEqual(html, body)
@@ -327,7 +327,7 @@ final class RequestTests: XCTestCase {
     func testTextOutputInvalidUTF8() async {
         StubURLProtocol.stub(.http(status: 200, headers: ["Content-Type": "text/markdown"], body: Data([0xFF, 0xFE, 0xFD])))
         do {
-            _ = try await makeClient().md()
+            _ = try await makeClient().markdown()
             XCTFail("Expected htmlParseError")
         } catch SerpApiError.htmlParseError(let message) {
             XCTAssertTrue(message.contains("Failed to decode response body as UTF-8"), message)
@@ -388,7 +388,7 @@ final class RequestTests: XCTestCase {
 
     func testNonTransientNetworkErrorIsNotRetried() async {
         StubURLProtocol.stub(.failure(URLError(.badServerResponse)))
-        _ = await requestFailedMessage { _ = try await self.makeClient(["max_retries": "3"]).md() }
+        _ = await requestFailedMessage { _ = try await self.makeClient(["max_retries": "3"]).markdown() }
         XCTAssertEqual(StubURLProtocol.requests.count, 1)
     }
 

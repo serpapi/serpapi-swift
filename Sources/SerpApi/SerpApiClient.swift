@@ -174,14 +174,14 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     /// - Returns: Markdown search results.
     ///   Any HTTP 200 body is returned as is: a search with no results returns SerpApi's JSON `error` body.
     ///   Non-2xx responses throw `SerpApiError.requestFailed`.
-    public func md(params: [String: String] = [:]) async throws -> String {
-        var mdParams = params
-        mdParams[Self.paramOutput] = Self.formatMd
-        let result = try await get(endpoint: Self.endpointSearch, decoder: .text, params: mdParams)
-        guard let md = result as? String else {
+    public func markdown(params: [String: String] = [:]) async throws -> String {
+        var markdownParams = params
+        markdownParams[Self.paramOutput] = Self.formatMd
+        let result = try await get(endpoint: Self.endpointSearch, decoder: .text, params: markdownParams)
+        guard let markdown = result as? String else {
             throw SerpApiError.jsonParseError("Expected string but got \(type(of: result))")
         }
-        return md
+        return markdown
     }
 
     /// Get location using Location API
