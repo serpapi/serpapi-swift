@@ -64,7 +64,7 @@ You can configure the client with default parameters that will be applied to eve
 ```swift
 let client = SerpApiClient(params: [
     "engine": "google",
-    "api_key": ProcessInfo.processInfo.environment["SERPAPI_KEY"] ?? "",
+    "api_key": ProcessInfo.processInfo.environment["SERPAPI_API_KEY"] ?? "",
     "timeout": "30",   // HTTP timeout in seconds (default: 120)
     "persistent": "true" // Use persistent session; set "false" for ephemeral mode
 ])
@@ -176,14 +176,14 @@ brew install ruby
 To run the tests, you need a SerpApi key set in your environment variables.
 
 ```bash
-export SERPAPI_KEY="your_key"
+export SERPAPI_API_KEY="your_key"
 rake test
 ```
 
 To run tests with a coverage report:
 
 ```bash
-export SERPAPI_KEY="your_key"
+export SERPAPI_API_KEY="your_key"
 rake coverage
 ```
 

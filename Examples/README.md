@@ -13,4 +13,4 @@ Each example is a standalone Swift package that depends on the local library via
 
 - Xcode 15+ / Swift 6.2+
 - A SerpApi API key — [sign up free](https://serpapi.com/users/sign_up?plan=free)
-- Set the `SERPAPI_KEY` environment variable before running
+- Set the `SERPAPI_API_KEY` environment variable before running

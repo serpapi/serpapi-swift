@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # Build the library
 swift build
 
-# Run tests (requires SERPAPI_KEY for integration tests)
+# Run tests (requires SERPAPI_API_KEY for integration tests)
 # Note: must set DEVELOPER_DIR or XCTest won't be found
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 
@@ -38,13 +38,14 @@ rake lint       # swiftlint --strict (CI pins SwiftLint 0.65.1)
 rake format     # swiftformat
 rake demo       # run CLI demo
 rake events     # run EventsDemo GUI
-rake coverage   # test with coverage report (offline: env -u SERPAPI_KEY rake coverage)
+rake coverage   # test with coverage report (offline: env -u SERPAPI_API_KEY rake coverage)
 rake tag        # create git tag from version in Version.swift
 ```
 
-Integration tests require `SERPAPI_KEY` env var; they are skipped automatically when it is absent or empty
+Integration tests require `SERPAPI_API_KEY` env var; they are skipped automatically when it is absent or empty
 (GitHub sets it empty for fork and Dependabot PRs). Every test that calls serpapi.com is gated this way,
-including the invalid-key error tests, so `env -u SERPAPI_KEY rake test` runs fully offline.
+including the invalid-key error tests, so `env -u SERPAPI_API_KEY rake test` runs fully offline.
+The env var is `SERPAPI_API_KEY`, a deliberate departure from the SDK spec's `SERPAPI_KEY` (F9); CI maps it from the `SERPAPI_KEY` repo secret.
 Offline tests in `Tests/SerpApiTests/RequestTests.swift` stub the network with `StubURLProtocol`, passed through the internal `init(params:protocolClasses:)`.
 
 ## Architecture

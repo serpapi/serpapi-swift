@@ -50,13 +50,13 @@ Demo finished.
 ## Run
 
 ```bash
-SERPAPI_KEY=your_key swift run --package-path Examples/Demo
+SERPAPI_API_KEY=your_key swift run --package-path Examples/Demo
 ```
 
 Or via Rake from the repo root:
 
 ```bash
-SERPAPI_KEY=your_key rake demo
+SERPAPI_API_KEY=your_key rake demo
 ```
 
 ## Test

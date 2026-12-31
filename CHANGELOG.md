@@ -37,6 +37,7 @@ All notable changes to this project are documented in this file.
 
 ### Internal
 
+- Tests, demos and the Rakefile read the API key from `SERPAPI_API_KEY` (was `SERPAPI_KEY`).
 - SwiftLint 0.65.1 runs in strict mode in a separate CI job and in the default `rake` pipeline.
   The CI download is checksum-verified.
 - CI test failures are no longer ignored, and the coverage report reads the right test binary.

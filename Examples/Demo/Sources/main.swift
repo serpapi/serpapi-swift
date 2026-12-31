@@ -9,8 +9,8 @@ struct Demo {
         print("SerpApi Swift Demo")
         print("==================")
         
-        guard let apiKey = ProcessInfo.processInfo.environment["SERPAPI_KEY"] else {
-            print("Error: Please set SERPAPI_KEY environment variable.")
+        guard let apiKey = ProcessInfo.processInfo.environment["SERPAPI_API_KEY"] else {
+            print("Error: Please set SERPAPI_API_KEY environment variable.")
             exit(1)
         }
         

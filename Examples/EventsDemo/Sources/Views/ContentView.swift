@@ -39,7 +39,7 @@ struct ContentView: View {
         didLoadDefaultKey = true
         guard apiKey.isEmpty else { return }
 
-        let envKey = ProcessInfo.processInfo.environment["SERPAPI_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let envKey = ProcessInfo.processInfo.environment["SERPAPI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !envKey.isEmpty {
             apiKey = envKey
         }

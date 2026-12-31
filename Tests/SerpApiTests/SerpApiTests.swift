@@ -3,13 +3,13 @@ import XCTest
 
 final class SerpApiTests: XCTestCase {
     
-    /// `SERPAPI_KEY`, or nil when unset or empty (GitHub sets it empty for fork and Dependabot PRs).
+    /// `SERPAPI_API_KEY`, or nil when unset or empty (GitHub sets it empty for fork and Dependabot PRs).
     /// Every test that calls serpapi.com skips without it.
     var apiKey: String!
 
     override func setUp() {
         super.setUp()
-        let key = ProcessInfo.processInfo.environment["SERPAPI_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = ProcessInfo.processInfo.environment["SERPAPI_API_KEY"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         apiKey = (key?.isEmpty ?? true) ? nil : key
     }
     
@@ -77,7 +77,7 @@ final class SerpApiTests: XCTestCase {
     // MARK: - Integration Tests
     
     func testSearch() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
         
         let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google"])
         let results = try await client.search(params: ["q": "Coffee", "location": "Austin, TX"])
@@ -91,7 +91,7 @@ final class SerpApiTests: XCTestCase {
     }
     
     func testHtmlSearch() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
         
         let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google"])
         let html = try await client.html(params: ["q": "coffee"])
@@ -103,7 +103,7 @@ final class SerpApiTests: XCTestCase {
     }
 
     func testMarkdownSearch() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
 
         let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google"])
         let md = try await client.markdown(params: ["q": "coffee"])
@@ -116,7 +116,7 @@ final class SerpApiTests: XCTestCase {
     }
 
     func testSearchForcesJsonOutput() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
 
         // a default `output` must not leak into search(), which always asks for JSON
         let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google", "output": "html"])
@@ -127,7 +127,7 @@ final class SerpApiTests: XCTestCase {
     }
 
     func testLocation() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
         
         let client = SerpApiClient(params: ["api_key": apiKey])
         let locations = try await client.location(params: ["q": "Austin", "limit": "3"])
@@ -139,7 +139,7 @@ final class SerpApiTests: XCTestCase {
     }
     
     func testAccount() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
         
         let client = SerpApiClient(params: ["api_key": apiKey])
         let account = try await client.account()
@@ -149,7 +149,7 @@ final class SerpApiTests: XCTestCase {
     }
     
     func testSearchArchive() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
 
         let client = SerpApiClient(params: ["api_key": apiKey])
         let searchID = try await ArchiveSearch.shared.id(apiKey: apiKey)
@@ -164,7 +164,7 @@ final class SerpApiTests: XCTestCase {
     }
 
     func testSearchArchiveMd() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
 
         let client = SerpApiClient(params: ["api_key": apiKey])
         let searchID = try await ArchiveSearch.shared.id(apiKey: apiKey)
@@ -180,7 +180,7 @@ final class SerpApiTests: XCTestCase {
     }
 
     func testSearchArchiveIgnoresDefaultOutput() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
 
         // SerpApi honors `output` over the path extension, so a default `output` must not leak
         let client = SerpApiClient(params: ["api_key": apiKey, "output": "md"])
@@ -193,7 +193,7 @@ final class SerpApiTests: XCTestCase {
     }
 
     func testSearchArchiveEscapesID() async throws {
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
 
         let client = SerpApiClient(params: ["api_key": apiKey])
         // an unescaped "../account" would resolve to the Account API
@@ -216,7 +216,7 @@ final class SerpApiTests: XCTestCase {
 
     func testInvalidKey() async throws {
         // networked: offline equivalents live in RequestTests
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
         let client = SerpApiClient(params: ["api_key": "invalid_key", "engine": "google"])
         
         do {
@@ -288,7 +288,7 @@ final class SerpApiTests: XCTestCase {
     
     func testHtmlError() async throws {
         // networked: offline equivalents live in RequestTests
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
         // Trigger an error in HTML mode (e.g. 401 with invalid key)
         let client = SerpApiClient(params: ["api_key": "invalid_key", "engine": "google"])
         do {
@@ -310,7 +310,7 @@ final class SerpApiTests: XCTestCase {
 
     func testMarkdownError() async throws {
         // networked: offline equivalents live in RequestTests
-        try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
+        try XCTSkipIf(apiKey == nil, "SERPAPI_API_KEY not set")
         // Trigger an error in Markdown mode (e.g. 401 with invalid key)
         let client = SerpApiClient(params: ["api_key": "invalid_key", "engine": "google"])
         do {
