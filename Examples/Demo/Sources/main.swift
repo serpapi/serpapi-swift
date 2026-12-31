@@ -47,7 +47,7 @@ struct Demo {
         // 3. Markdown Search
         do {
             print("\n3. Markdown Search for 'Coffee'...")
-            let md = try await client.markdown(params: ["q": "Coffee"])
+            let md = try await client.md(params: ["q": "Coffee"])
             print("   Markdown received (length: \(md.count) chars)")
         } catch {
             print("   Error: \(error.localizedDescription)")

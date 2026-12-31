@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- `markdown(params:)` returns the search results as Markdown (`output=md`), for LLM / RAG pipelines.
+- `md(params:)` returns the search results as Markdown (`output=md`), for LLM / RAG pipelines.
   Like `html()`, it returns any HTTP 200 response as is, so a search with no results returns
   SerpApi's JSON `error` body as text. Only non-2xx responses raise.
 - `searchArchive(searchID:format:)` accepts `format: "md"` (`/searches/{id}.md`).
