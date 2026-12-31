@@ -47,6 +47,7 @@ jobs:
       # Live searches cost credits, so this is the only job that runs the suite: it also measures coverage.
       - name: Test
         run: swift test --enable-code-coverage
+        continue-on-error: false
         env:
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
 
