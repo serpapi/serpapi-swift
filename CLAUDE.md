@@ -51,11 +51,12 @@ Offline tests in `Tests/SerpApiTests/RequestTests.swift` stub the network with `
 
 ### Library (`Sources/SerpApi/`)
 
-A single-file public API surface:
+A small public API surface:
 
 - **`SerpApiClient`** — the main class. Initialized with a `[String: String]` params dict. Client-side params (`timeout`, `persistent`, `max_retries`, `retry_base_delay`, `retry_max_delay`) are consumed by the constructor and stripped before being sent to the API. All requests go through the private `get(endpoint:decoder:params:)` method which merges constructor params with per-call overrides.
-- **`SerpApiError`** — a `LocalizedError` enum with cases: `invalidParams`, `requestFailed`, `jsonParseError`, `invalidDecoder`, `htmlParseError`, `cancellationError`. Non-2xx responses raise `requestFailed` with the status, the redacted URL and SerpApi's JSON `error` message (or a truncated body preview).
-- **`Version`** — a single `static let version` string injected as the `source` query param on every request.
+- **`SerpApiError`** — a `LocalizedError` enum with cases: `invalidParams`, `requestFailed`, `jsonParseError`, `invalidDecoder`, `htmlParseError`, `cancellationError`. Non-2xx responses raise `requestFailed` with the status, the redacted URL and SerpApi's JSON `error` message (or a truncated body preview). Only the status decides: a 200 is returned as is, even a JSON `error` body (SerpApi's answer to a search with no results), as in serpapi-ruby.
+- **`Version`** — a single `static let version` string, used in the User-Agent.
+- **`UserAgent`** — `SerpApi.userAgent` (`serpapi-swift/<version> swift/<compiler> (<os>; <arch>)`), set once in the session's `httpAdditionalHeaders`. The library adds no `source` param; a caller's `source` is sent as given. The Swift version comes from a `#if compiler(>=…)` ladder: add a rung when a new Swift minor ships.
 
 Public API methods:
 | Method | Endpoint | Returns |
@@ -76,4 +77,4 @@ Each example is a standalone Swift package that depends on the local library via
 
 ### Concurrency and networking
 
-`SerpApiClient` uses `async/await` throughout. Session mode is controlled by the `persistent` param: `"true"` (default) uses `URLSessionConfiguration.default` for connection pooling; `"false"` uses `.ephemeral`. The `api_key` param is redacted from URLs in error messages via `redactedURLString(_:)`.
+`SerpApiClient` uses `async/await` throughout. Session mode is controlled by the `persistent` param: `"true"` (default) uses `URLSessionConfiguration.default` for connection pooling; `"false"` uses `.ephemeral`. Both set `urlCache = nil`: SerpApi responses are `Cache-Control: public` and would otherwise be cached on disk with the API key in the URL. The `api_key` param is redacted from URLs in error messages via `redactedURLString(_:)`.

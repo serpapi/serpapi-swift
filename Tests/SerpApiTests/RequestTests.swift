@@ -43,7 +43,7 @@ final class RequestTests: XCTestCase {
 
     // MARK: - Request construction
 
-    func testSearchSendsOutputJsonAndSource() async throws {
+    func testSearchSendsOutputJsonAndUserAgent() async throws {
         StubURLProtocol.stub(.json(#"{"search_metadata": {"id": "1"}}"#))
         let results = try await makeClient(["timeout": "30", "persistent": "false"]).search(params: ["q": "coffee"])
 
@@ -55,7 +55,8 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(lastQuery["q"], "coffee")
         XCTAssertEqual(lastQuery["engine"], "google")
         XCTAssertEqual(lastQuery["api_key"], secret)
-        XCTAssertEqual(lastQuery["source"], "serpapi-swift:\(SerpApi.version)")
+        XCTAssertEqual(lastRequest?.value(forHTTPHeaderField: "User-Agent"), SerpApi.userAgent)
+        XCTAssertNil(lastQuery["source"], "the library must not add a source param")
         // client-only params never reach the API
         for key in ["timeout", "persistent", "max_retries", "retry_base_delay", "retry_max_delay"] {
             XCTAssertNil(lastQuery[key], "\(key) must not be sent")
@@ -82,10 +83,23 @@ final class RequestTests: XCTestCase {
         XCTAssertEqual(client.params["engine"], "google")
     }
 
-    func testCustomSourceIsKept() async throws {
+    func testCallerSourceIsSentOnceAsGiven() async throws {
+        let client = makeClient(["source": "my-app"])
+        var sources: [String?] {
+            let url = lastRequest?.url
+            let items = url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+            return items.filter { $0.name == "source" }.map(\.value)
+        }
+
         StubURLProtocol.stub(.json("{}"))
-        _ = try await makeClient(["source": "my-app"]).search()
-        XCTAssertEqual(lastQuery["source"], "my-app")
+        _ = try await client.search()
+        XCTAssertEqual(sources, ["my-app"])
+
+        // a per-call source overrides the constructor's
+        StubURLProtocol.stub(.text("---\n", contentType: "text/markdown"))
+        _ = try await client.md(params: ["source": "my-script"])
+        XCTAssertEqual(sources, ["my-script"])
+        XCTAssertEqual(lastRequest?.value(forHTTPHeaderField: "User-Agent"), SerpApi.userAgent)
     }
 
     func testHtmlSendsOutputHtml() async throws {
@@ -137,7 +151,8 @@ final class RequestTests: XCTestCase {
 
         XCTAssertEqual(lastQuery["output"], "md")
         XCTAssertEqual(lastQuery["api_key"], secret)
-        XCTAssertEqual(lastQuery["source"], "serpapi-swift:\(SerpApi.version)")
+        XCTAssertNil(lastQuery["source"])
+        XCTAssertEqual(lastRequest?.value(forHTTPHeaderField: "User-Agent"), SerpApi.userAgent)
     }
 
     func testSearchArchiveForcesOutputOverDefault() async throws {
@@ -229,6 +244,15 @@ final class RequestTests: XCTestCase {
         }
     }
 
+    func testSessionHasNoResponseCache() {
+        // SerpApi responses are `Cache-Control: public`: a URLCache would store them, API key in the URL.
+        for persistent in ["true", "false"] {
+            let configuration = SerpApiClient(params: ["persistent": persistent]).session.configuration
+            XCTAssertNil(configuration.urlCache, "persistent=\(persistent)")
+            XCTAssertEqual(configuration.httpAdditionalHeaders?["User-Agent"] as? String, SerpApi.userAgent)
+        }
+    }
+
     // MARK: - Response handling
 
     func testNon2xxJsonErrorSurfacesApiMessage() async {
@@ -282,16 +306,22 @@ final class RequestTests: XCTestCase {
         XCTAssertTrue(message.contains("400 body: <non-UTF-8 body>"), message)
     }
 
-    func testTextOutputWithJsonErrorOn200Throws() async {
-        StubURLProtocol.stub(.json(#"{"error": "Unsupported engine"}"#))
-        let message = await requestFailedMessage { _ = try await self.makeClient().md() }
-        XCTAssertTrue(message.contains("Unsupported engine"), message)
-    }
+    func testJsonErrorOn200IsReturned() async throws {
+        // Only the HTTP status decides failure: SerpApi answers a search with no results this way.
+        let body = #"{"search_metadata": {"id": "abc"}, "error": "Google hasn't returned any results for this query."}"#
+        let client = makeClient()
+        StubURLProtocol.stub(.json(body))
 
-    func testTextOutputWithJsonWithoutErrorOn200ReturnsBody() async throws {
-        StubURLProtocol.stub(.json(#"{"ok": true}"#))
-        let text = try await makeClient().html()
-        XCTAssertEqual(text, #"{"ok": true}"#)
+        let results = try await client.search(params: ["q": "xyzzy"])
+        XCTAssertEqual(results["error"] as? String, "Google hasn't returned any results for this query.")
+        XCTAssertEqual((results["search_metadata"] as? [String: Any])?["id"] as? String, "abc")
+
+        let md = try await client.md(params: ["q": "xyzzy"])
+        XCTAssertEqual(md, body)
+        let html = try await client.html(params: ["q": "xyzzy"])
+        XCTAssertEqual(html, body)
+        let archive = try await client.searchArchive(searchID: "abc", format: "md")
+        XCTAssertEqual(archive as? String, body)
     }
 
     func testTextOutputInvalidUTF8() async {

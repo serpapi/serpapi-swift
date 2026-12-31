@@ -76,6 +76,10 @@ let results = try await client.search(params: [
 ])
 ```
 
+Every request sends a `User-Agent` header such as `serpapi-swift/1.1.0 swift/6.3 (macOS; arm64)`,
+available as `SerpApi.userAgent`. Responses are not cached on the client: SerpApi caches identical searches
+for one hour on its side (pass `"no_cache": "true"` to force a fresh search).
+
 ### Retries & exponential backoff
 
 Transient failures (HTTP `429`/`5xx` and brief network errors) are retried automatically using full-jitter exponential backoff. The server's `Retry-After` header is honored when present. Retry behavior is **optional and fully configurable** — it defaults to `max_retries = 3` and can be disabled by setting `max_retries` to `"0"`.

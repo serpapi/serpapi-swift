@@ -26,15 +26,29 @@ final class SerpApiTests: XCTestCase {
         XCTAssertEqual(client.engine, "google")
         XCTAssertEqual(client.timeout, 30.0)
         XCTAssertEqual(client.persistent, false)
-        // Check source param exists
-        XCTAssertTrue(client.params["source"]?.starts(with: "serpapi-swift") ?? false)
+        // the library identifies itself with the User-Agent header, not a source param
+        XCTAssertNil(client.params["source"])
     }
-    
+
     func testDefaultParams() {
         let client = SerpApiClient()
         XCTAssertEqual(client.timeout, 120.0)
         XCTAssertEqual(client.persistent, true)
-        XCTAssertNotNil(client.params["source"])
+        XCTAssertTrue(client.params.isEmpty, "Unexpected default params: \(client.params)")
+    }
+
+    func testUserAgent() {
+        let userAgent = SerpApi.userAgent
+        XCTAssertTrue(userAgent.hasPrefix("serpapi-swift/\(SerpApi.version) swift/"), userAgent)
+        let pattern = #"^serpapi-swift/\d+\.\d+\.\d+ swift/\d+\.\d+ \([A-Za-z]+; [a-z0-9_]+\)$"#
+        XCTAssertNotNil(userAgent.range(of: pattern, options: .regularExpression), userAgent)
+        XCTAssertFalse(userAgent.contains("unknown"), userAgent)
+        #if os(macOS) && arch(arm64)
+        XCTAssertTrue(userAgent.hasSuffix(" (macOS; arm64)"), userAgent)
+        #endif
+        #if compiler(>=6.5)
+        XCTFail("Add a compiler rung to SerpApi.swiftVersion, which reports \(SerpApi.swiftVersion)")
+        #endif
     }
 
     func testClientParamsDoNotIncludeClientSideOptions() {
@@ -136,38 +150,24 @@ final class SerpApiTests: XCTestCase {
     
     func testSearchArchive() async throws {
         try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
-        
-        let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google"])
-        // First, perform a search to get an ID
-        let search = try await client.search(params: ["q": "Coffee"])
-        
-        guard let metadata = search["search_metadata"] as? [String: Any],
-              let searchID = metadata["id"] as? String else {
-            XCTFail("Could not get search ID")
-            return
-        }
-        
-        // Retrieve archive
+
+        let client = SerpApiClient(params: ["api_key": apiKey])
+        let searchID = try await ArchiveSearch.shared.id(apiKey: apiKey)
         let archive = try await client.searchArchive(searchID: searchID)
-        
+
         guard let archiveDict = archive as? [String: Any] else {
             XCTFail("Archive result is not a dictionary")
             return
         }
-        
-        XCTAssertNotNil(archiveDict["search_metadata"])
+
+        XCTAssertEqual((archiveDict["search_metadata"] as? [String: Any])?["id"] as? String, searchID)
     }
 
     func testSearchArchiveMd() async throws {
         try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
 
-        let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google"])
-        let search = try await client.search(params: ["q": "coffee"])
-        guard let metadata = search["search_metadata"] as? [String: Any],
-              let searchID = metadata["id"] as? String else {
-            XCTFail("Could not get search ID")
-            return
-        }
+        let client = SerpApiClient(params: ["api_key": apiKey])
+        let searchID = try await ArchiveSearch.shared.id(apiKey: apiKey)
 
         // search in archive as Markdown
         guard let md = try await client.searchArchive(searchID: searchID, format: "md") as? String else {
@@ -178,23 +178,18 @@ final class SerpApiTests: XCTestCase {
         XCTAssertTrue(md.contains("search_metadata:"), "Expected search_metadata in frontmatter")
         XCTAssertTrue(md.contains(searchID))
     }
-    
+
     func testSearchArchiveIgnoresDefaultOutput() async throws {
         try XCTSkipIf(apiKey == nil, "SERPAPI_KEY not set")
 
         // SerpApi honors `output` over the path extension, so a default `output` must not leak
-        let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google", "output": "html"])
-        let search = try await client.search(params: ["q": "coffee"])
-        let metadata = try XCTUnwrap(search["search_metadata"] as? [String: Any])
-        let searchID = try XCTUnwrap(metadata["id"] as? String)
+        let client = SerpApiClient(params: ["api_key": apiKey, "output": "md"])
+        let searchID = try await ArchiveSearch.shared.id(apiKey: apiKey)
 
-        let json = try await client.searchArchive(searchID: searchID)
-        XCTAssertNotNil((json as? [String: Any])?["search_metadata"], "Expected JSON archive")
-
-        let archive = try await client.searchArchive(searchID: searchID, format: "md")
-        let md = try XCTUnwrap(archive as? String)
-        XCTAssertTrue(md.hasPrefix("---\n"), "Expected Markdown, got: \(md.prefix(80))")
-        XCTAssertFalse(md.contains("</html>"), "Expected Markdown, not HTML")
+        let archive = try await client.searchArchive(searchID: searchID, format: "html")
+        let html = try XCTUnwrap(archive as? String)
+        XCTAssertTrue(html.contains("</html>"), "Expected HTML, got: \(html.prefix(80))")
+        XCTAssertFalse(html.hasPrefix("---\n"), "Expected HTML, not Markdown")
     }
 
     func testSearchArchiveEscapesID() async throws {
@@ -373,6 +368,30 @@ final class SerpApiTests: XCTestCase {
         XCTAssertEqual(error.errorDescription, "Request was cancelled")
     }
 
+}
+
+/// One live search shared by the archive tests, so they spend one search credit instead of three.
+///
+/// Each archive test fetches a different format (json, md, html), so each one covers its own request.
+/// A failed search is kept, so one network error fails all three archive tests.
+private actor ArchiveSearch {
+    static let shared = ArchiveSearch()
+    private var search: Task<String, Error>?
+
+    /// `search_metadata.id` of a Google search for "coffee", made on the first call.
+    func id(apiKey: String) async throws -> String {
+        if let search {
+            return try await search.value
+        }
+        let search = Task {
+            let client = SerpApiClient(params: ["api_key": apiKey, "engine": "google"])
+            let results = try await client.search(params: ["q": "coffee"])
+            let metadata = try XCTUnwrap(results["search_metadata"] as? [String: Any], "Could not get search metadata")
+            return try XCTUnwrap(metadata["id"] as? String, "Could not get search ID")
+        }
+        self.search = search
+        return try await search.value
+    }
 }
 
 // MARK: - Retry / Backoff

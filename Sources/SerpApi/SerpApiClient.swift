@@ -27,7 +27,6 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     private static let paramMaxRetries = "max_retries"
     private static let paramRetryBaseDelay = "retry_base_delay"
     private static let paramRetryMaxDelay = "retry_max_delay"
-    private static let paramSource = "source"
     private static let paramApiKey = "api_key"
     private static let paramEngine = "engine"
     private static let paramOutput = "output"
@@ -40,8 +39,7 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     private static let formatMd = "md"
     private static let httpStatusCodeSuccess = 200
     private static let headerRetryAfter = "Retry-After"
-    private static let headerContentType = "Content-Type"
-    private static let contentTypeJson = "application/json"
+    private static let headerUserAgent = "User-Agent"
     /// Maximum number of characters of a non-JSON error body included in error messages.
     private static let errorBodyPreviewLength = 200
     /// RFC 3986 unreserved characters: every other byte of a path segment is percent-encoded.
@@ -69,7 +67,8 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     /// Default query parameters
     public let params: [String: String]
 
-    private let session: URLSession
+    /// Internal for tests.
+    let session: URLSession
     
     /// Constructor
     ///
@@ -112,14 +111,15 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
         baseParams.removeValue(forKey: Self.paramMaxRetries)
         baseParams.removeValue(forKey: Self.paramRetryBaseDelay)
         baseParams.removeValue(forKey: Self.paramRetryMaxDelay)
-
-        if baseParams[Self.paramSource] == nil {
-            baseParams[Self.paramSource] = "serpapi-swift:\(SerpApi.version)"
-        }
         self.params = baseParams
-        
+
         let configuration = self.persistent ? URLSessionConfiguration.default : URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = self.timeout
+        // Set once on the session, so every request identifies the library (no `source` query param).
+        configuration.httpAdditionalHeaders = [Self.headerUserAgent: SerpApi.userAgent]
+        // No response cache: SerpApi marks results `Cache-Control: public`, and URLCache.shared would
+        // write them to disk keyed by the full URL, API key included. SerpApi caches searches itself.
+        configuration.urlCache = nil
         if let protocolClasses {
             configuration.protocolClasses = protocolClasses
         }
@@ -152,7 +152,9 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     /// It is useful for training AI models, RAG, debugging or when you need to parse the HTML yourself.
     ///
     /// - Parameter params: includes engine, api_key, search fields and more.
-    /// - Returns: raw HTML search results directly from the search engine
+    /// - Returns: raw HTML search results directly from the search engine.
+    ///   Any HTTP 200 body is returned as is: a search with no results returns SerpApi's JSON `error` body.
+    ///   Non-2xx responses throw `SerpApiError.requestFailed`.
     public func html(params: [String: String] = [:]) async throws -> String {
         var htmlParams = params
         htmlParams[Self.paramOutput] = Self.formatHtml
@@ -169,7 +171,9 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     /// It is useful for feeding search results directly into LLMs / RAG pipelines.
     ///
     /// - Parameter params: includes engine, api_key, search fields and more.
-    /// - Returns: Markdown search results
+    /// - Returns: Markdown search results.
+    ///   Any HTTP 200 body is returned as is: a search with no results returns SerpApi's JSON `error` body.
+    ///   Non-2xx responses throw `SerpApiError.requestFailed`.
     public func md(params: [String: String] = [:]) async throws -> String {
         var mdParams = params
         mdParams[Self.paramOutput] = Self.formatMd
@@ -419,6 +423,8 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
 
     private func decode(data: Data, response: HTTPURLResponse, decoder: DecoderType, redactedURL: String) throws -> Any {
         let status = response.statusCode
+        // Only the HTTP status decides whether a request failed. SerpApi answers a search with
+        // no results with HTTP 200 and a JSON `error` message, which is returned like any result.
         guard status == Self.httpStatusCodeSuccess else {
             throw Self.httpError(data: data, status: status, redactedURL: redactedURL)
         }
@@ -433,24 +439,11 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
                 )
             }
         case .text:
-            // SerpApi reports errors as JSON even when HTML or Markdown output was requested.
-            if Self.isJSON(response), let error = Self.apiErrorMessage(data) {
-                throw SerpApiError.requestFailed(
-                    "HTTP request failed with error: \(error) from url: \(redactedURL), response status: \(status)"
-                )
-            }
             guard let text = String(data: data, encoding: .utf8) else {
                 throw SerpApiError.htmlParseError("Failed to decode response body as UTF-8 from url: \(redactedURL)")
             }
             return text
         }
-    }
-
-    /// Whether the response declares a JSON body.
-    private static func isJSON(_ response: HTTPURLResponse) -> Bool {
-        response.value(forHTTPHeaderField: headerContentType)?
-            .lowercased()
-            .hasPrefix(contentTypeJson) ?? false
     }
 
     /// The `error` message of a SerpApi JSON error body, if any.
