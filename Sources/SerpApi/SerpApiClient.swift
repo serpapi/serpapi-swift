@@ -9,6 +9,8 @@ import FoundationNetworking
 /// * Async non-blocking search (via Swift Concurrency)
 /// * Persistent HTTP connection (via URLSession)
 /// * Search API
+/// * HTML output (raw search engine HTML)
+/// * Markdown output (for LLM / RAG pipelines)
 /// * Location API
 /// * Account API
 /// * Search Archive API
@@ -25,17 +27,25 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     private static let paramMaxRetries = "max_retries"
     private static let paramRetryBaseDelay = "retry_base_delay"
     private static let paramRetryMaxDelay = "retry_max_delay"
-    private static let paramSource = "source"
     private static let paramApiKey = "api_key"
     private static let paramEngine = "engine"
+    private static let paramOutput = "output"
     private static let endpointSearch = "/search"
     private static let endpointLocations = "/locations.json"
     private static let endpointAccount = "/account"
     private static let endpointSearches = "/searches"
     private static let formatJson = "json"
     private static let formatHtml = "html"
+    private static let formatMd = "md"
     private static let httpStatusCodeSuccess = 200
     private static let headerRetryAfter = "Retry-After"
+    private static let headerUserAgent = "User-Agent"
+    /// Maximum number of characters of a non-JSON error body included in error messages.
+    private static let errorBodyPreviewLength = 200
+    /// RFC 3986 unreserved characters: every other byte of a path segment is percent-encoded.
+    private static let pathSegmentUnreserved = Set(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~".utf8
+    )
     /// HTTP status codes that are considered transient and worth retrying.
     private static let retryableStatusCodes: Set<Int> = [429, 500, 502, 503, 504]
 
@@ -57,7 +67,8 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     /// Default query parameters
     public let params: [String: String]
 
-    private let session: URLSession
+    /// Internal for tests.
+    let session: URLSession
     
     /// Constructor
     ///
@@ -80,7 +91,13 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     ///   - `max_retries`: [String] number of automatic retries for transient failures (HTTP 429/5xx, network blips) [default: "3"]
     ///   - `retry_base_delay`: [String] base delay in seconds for exponential backoff [default: "0.5"]
     ///   - `retry_max_delay`: [String] maximum delay in seconds for a single backoff wait [default: "8.0"]
-    public init(params: [String: String] = [:]) {
+    public convenience init(params: [String: String] = [:]) {
+        self.init(params: params, protocolClasses: nil)
+    }
+
+    /// Designated initializer. `protocolClasses` replaces the session's URL protocol handlers,
+    /// which lets tests stub the network layer.
+    init(params: [String: String], protocolClasses: [AnyClass]?) {
         self.timeout = TimeInterval(params[Self.paramTimeout] ?? String(Self.defaultTimeout)) ?? Self.defaultTimeout
         self.persistent = (params[Self.paramPersistent] ?? (Self.defaultPersistent ? "true" : "false")) == "true"
         self.maxRetries = max(0, params[Self.paramMaxRetries].flatMap(Int.init) ?? Self.defaultMaxRetries)
@@ -94,14 +111,18 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
         baseParams.removeValue(forKey: Self.paramMaxRetries)
         baseParams.removeValue(forKey: Self.paramRetryBaseDelay)
         baseParams.removeValue(forKey: Self.paramRetryMaxDelay)
-
-        if baseParams[Self.paramSource] == nil {
-            baseParams[Self.paramSource] = "serpapi-swift:\(SerpApi.version)"
-        }
         self.params = baseParams
-        
+
         let configuration = self.persistent ? URLSessionConfiguration.default : URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = self.timeout
+        // Set once on the session, so every request identifies the library (no `source` query param).
+        configuration.httpAdditionalHeaders = [Self.headerUserAgent: SerpApi.userAgent]
+        // No response cache: SerpApi marks results `Cache-Control: public`, and URLCache.shared would
+        // write them to disk keyed by the full URL, API key included. SerpApi caches searches itself.
+        configuration.urlCache = nil
+        if let protocolClasses {
+            configuration.protocolClasses = protocolClasses
+        }
         // URLSession handles persistent connections by default via its connection pool.
         // When `persistent` is false, an ephemeral configuration avoids persisting caches/cookies.
         self.session = URLSession(configuration: configuration)
@@ -113,9 +134,12 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     ///
     /// - Parameter params: includes engine, api_key, search fields and more.
     ///   This overrides the default params provided to the constructor.
+    ///   `output` is always sent as `json`.
     /// - Returns: search results formatted as a Dictionary
     public func search(params: [String: String] = [:]) async throws -> [String: Any] {
-        let result = try await get(endpoint: Self.endpointSearch, decoder: .json, params: params)
+        var jsonParams = params
+        jsonParams[Self.paramOutput] = Self.formatJson
+        let result = try await get(endpoint: Self.endpointSearch, decoder: .json, params: jsonParams)
         guard let dict = result as? [String: Any] else {
             throw SerpApiError.jsonParseError("Expected dictionary but got \(type(of: result))")
         }
@@ -128,15 +152,38 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     /// It is useful for training AI models, RAG, debugging or when you need to parse the HTML yourself.
     ///
     /// - Parameter params: includes engine, api_key, search fields and more.
-    /// - Returns: raw HTML search results directly from the search engine
+    /// - Returns: raw HTML search results directly from the search engine.
+    ///   Any HTTP 200 body is returned as is: a search with no results returns SerpApi's JSON `error` body.
+    ///   Non-2xx responses throw `SerpApiError.requestFailed`.
     public func html(params: [String: String] = [:]) async throws -> String {
-        let result = try await get(endpoint: Self.endpointSearch, decoder: .html, params: params)
+        var htmlParams = params
+        htmlParams[Self.paramOutput] = Self.formatHtml
+        let result = try await get(endpoint: Self.endpointSearch, decoder: .text, params: htmlParams)
         guard let html = result as? String else {
             throw SerpApiError.jsonParseError("Expected string but got \(type(of: result))")
         }
         return html
     }
-    
+
+    /// Markdown search performs a search using SerpApi.com
+    ///
+    /// The output is the search results converted to Markdown.
+    /// It is useful for feeding search results directly into LLMs / RAG pipelines.
+    ///
+    /// - Parameter params: includes engine, api_key, search fields and more.
+    /// - Returns: Markdown search results.
+    ///   Any HTTP 200 body is returned as is: a search with no results returns SerpApi's JSON `error` body.
+    ///   Non-2xx responses throw `SerpApiError.requestFailed`.
+    public func md(params: [String: String] = [:]) async throws -> String {
+        var mdParams = params
+        mdParams[Self.paramOutput] = Self.formatMd
+        let result = try await get(endpoint: Self.endpointSearch, decoder: .text, params: mdParams)
+        guard let md = result as? String else {
+            throw SerpApiError.jsonParseError("Expected string but got \(type(of: result))")
+        }
+        return md
+    }
+
     /// Get location using Location API
     ///
     /// Doc: https://serpapi.com/locations-api
@@ -156,15 +203,21 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     /// Doc: https://serpapi.com/search-archive-api
     ///
     /// - Parameters:
-    ///   - searchID: from original search `results["search_metadata"]["id"]`
-    ///   - format: "json" or "html" [default: "json"]
-    /// - Returns: raw HTML or JSON Dictionary
+    ///   - searchID: from original search `results["search_metadata"]["id"]`.
+    ///     It is percent-encoded as a single path segment.
+    ///   - format: "json", "html" or "md" [default: "json"]. Also sent as `output`,
+    ///     which SerpApi honors over the path extension, so a default `output` can't override it.
+    /// - Returns: JSON Dictionary, or raw HTML / Markdown String
     public func searchArchive(searchID: String, format: String = "json") async throws -> Any {
-        guard format == Self.formatJson || format == Self.formatHtml else {
-            throw SerpApiError.invalidDecoder("format must be \(Self.formatJson) or \(Self.formatHtml)")
+        guard [Self.formatJson, Self.formatHtml, Self.formatMd].contains(format) else {
+            throw SerpApiError.invalidDecoder("format must be \(Self.formatJson), \(Self.formatHtml) or \(Self.formatMd)")
         }
-        let decoder: DecoderType = format == Self.formatJson ? .json : .html
-        return try await get(endpoint: "\(Self.endpointSearches)/\(searchID).\(format)", decoder: decoder)
+        let decoder: DecoderType = format == Self.formatJson ? .json : .text
+        return try await get(
+            endpoint: "\(Self.endpointSearches)/\(Self.pathEscape(searchID)).\(format)",
+            decoder: decoder,
+            params: [Self.paramOutput: format]
+        )
     }
     
     /// Get account information using Account API
@@ -219,8 +272,24 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
     }
     
     private enum DecoderType {
+        /// JSON body decoded with `JSONSerialization`
         case json
-        case html
+        /// UTF-8 text body (HTML or Markdown)
+        case text
+    }
+
+    /// Percent-encode `segment` as a single URL path segment, like Go's `url.PathEscape`:
+    /// `/`, `?`, `#` and every other byte outside the RFC 3986 unreserved set are escaped.
+    static func pathEscape(_ segment: String) -> String {
+        var escaped = ""
+        for byte in segment.utf8 {
+            if pathSegmentUnreserved.contains(byte) {
+                escaped.append(Character(Unicode.Scalar(byte)))
+            } else {
+                escaped += String(format: "%%%02X", byte)
+            }
+        }
+        return escaped
     }
 
     static func redactedURLString(_ url: URL) -> String {
@@ -291,7 +360,6 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
         }
     }
 
-
     private func query(params: [String: String]) -> [String: String] {
         var q = self.params
         for (key, value) in params {
@@ -349,66 +417,61 @@ public final class SerpApiClient: CustomStringConvertible, Sendable {
                 continue
             }
 
-            return try decode(data: data, status: status, decoder: decoder, redactedURL: redactedURL)
+            return try decode(data: data, response: httpResponse, decoder: decoder, redactedURL: redactedURL)
         }
     }
 
-    private func decode(data: Data, status: Int, decoder: DecoderType, redactedURL: String) throws -> Any {
+    private func decode(data: Data, response: HTTPURLResponse, decoder: DecoderType, redactedURL: String) throws -> Any {
+        let status = response.statusCode
+        // Only the HTTP status decides whether a request failed. SerpApi answers a search with
+        // no results with HTTP 200 and a JSON `error` message, which is returned like any result.
+        guard status == Self.httpStatusCodeSuccess else {
+            throw Self.httpError(data: data, status: status, redactedURL: redactedURL)
+        }
+
         switch decoder {
         case .json:
-            if status != Self.httpStatusCodeSuccess {
-                do {
-                    let json = try JSONSerialization.jsonObject(with: data, options: [])
-                    if let dict = json as? [String: Any] {
-                        if let error = dict["error"] as? String {
-                            throw SerpApiError.requestFailed(
-                                "HTTP request failed with error: \(error) from url: \(redactedURL), response status: \(status)"
-                            )
-                        }
-                        throw SerpApiError.requestFailed(
-                            "HTTP request failed with response status: \(status) response: \(dict) on get url: \(redactedURL)"
-                        )
-                    }
-                    throw SerpApiError.requestFailed(
-                        "HTTP request failed with response status: \(status) on get url: \(redactedURL)"
-                    )
-                } catch is CancellationError {
-                    throw SerpApiError.cancellationError
-                } catch let error as SerpApiError {
-                    throw error
-                } catch {
-                    let body = String(data: data, encoding: .utf8)?
-                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? "<non-utf8 body>"
-                    let preview = String(body.prefix(500))
-                    throw SerpApiError.requestFailed(
-                        "HTTP request failed with response status: \(status) body: \(preview) on get url: \(redactedURL)"
-                    )
-                }
-            }
-
             do {
-                let json = try JSONSerialization.jsonObject(with: data, options: [])
-                return json
-            } catch is CancellationError {
-                throw SerpApiError.cancellationError
+                return try JSONSerialization.jsonObject(with: data, options: [])
             } catch {
-                if let decodingError = error as? SerpApiError {
-                    throw decodingError
-                }
                 throw SerpApiError.jsonParseError(
                     "JSON parse error: \(error.localizedDescription) on get url: \(redactedURL), response status: \(status)"
                 )
             }
-        case .html:
-            if status != Self.httpStatusCodeSuccess {
-                throw SerpApiError.requestFailed(
-                    "HTTP request failed with response status: \(status) on get url: \(redactedURL)"
-                )
+        case .text:
+            guard let text = String(data: data, encoding: .utf8) else {
+                throw SerpApiError.htmlParseError("Failed to decode response body as UTF-8 from url: \(redactedURL)")
             }
-            guard let html = String(data: data, encoding: .utf8) else {
-                throw SerpApiError.htmlParseError("Failed to decode HTML as UTF-8 from url: \(redactedURL)")
-            }
-            return html
+            return text
         }
+    }
+
+    /// The `error` message of a SerpApi JSON error body, if any.
+    private static func apiErrorMessage(_ data: Data) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data, options: []),
+              let dict = json as? [String: Any] else {
+            return nil
+        }
+        return dict["error"] as? String
+    }
+
+    /// Error for a non-success HTTP response, whatever output format was requested.
+    ///
+    /// Includes SerpApi's JSON `error` message when present, otherwise a truncated body preview.
+    private static func httpError(data: Data, status: Int, redactedURL: String) -> SerpApiError {
+        if let error = apiErrorMessage(data) {
+            return .requestFailed(
+                "HTTP request failed with error: \(error) from url: \(redactedURL), response status: \(status)"
+            )
+        }
+        let body = (String(bytes: data, encoding: .utf8) ?? "<non-UTF-8 body>")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else {
+            return .requestFailed("HTTP request failed with response status: \(status) on get url: \(redactedURL)")
+        }
+        let preview = body.count > errorBodyPreviewLength ? "\(body.prefix(errorBodyPreviewLength))..." : body
+        return .requestFailed(
+            "HTTP request failed with response status: \(status) body: \(preview) on get url: \(redactedURL)"
+        )
     }
 }

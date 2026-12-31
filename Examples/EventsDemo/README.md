@@ -7,7 +7,7 @@ A SwiftUI app (macOS and iOS) that searches for local events using the [Google E
 - Browse upcoming events by location and date range
 - Uses device GPS to auto-detect current location (CoreLocation)
 - API key stored persistently via `@AppStorage`
-- Picks up `SERPAPI_KEY` from the environment on first launch if no key is saved
+- Picks up `SERPAPI_API_KEY` from the environment on first launch if no key is saved
 
 ## Structure
 
@@ -28,13 +28,13 @@ Sources/
 ## Run
 
 ```bash
-SERPAPI_KEY=your_key swift run --package-path Examples/EventsDemo
+SERPAPI_API_KEY=your_key swift run --package-path Examples/EventsDemo
 ```
 
 Or via Rake from the repo root:
 
 ```bash
-SERPAPI_KEY=your_key rake events
+SERPAPI_API_KEY=your_key rake events
 ```
 
 To run in an iOS simulator:
